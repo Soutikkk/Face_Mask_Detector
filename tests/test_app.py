@@ -1,5 +1,6 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -54,6 +55,48 @@ class PhotoExportTests(unittest.TestCase):
                 run_image(source, output)
 
             self.assertFalse(output.exists())
+
+    def test_json_photo_output_reports_the_displayed_prediction(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "source.png"
+            output = Path(directory) / "annotated.png"
+            success, png = cv2.imencode(".png", np.zeros((100, 120, 3), dtype=np.uint8))
+            self.assertTrue(success)
+            source.write_bytes(png.tobytes())
+            detector = Mock()
+            detector.detectMultiScale.return_value = np.array([[20, 30, 50, 50]])
+            classifier = Mock()
+            classifier.predict.return_value = ("Mask", 0.74)
+            args = [
+                "app.py", "--image", str(source), "--output", str(output), "--json",
+                "--mask-model", "model.onnx", "--min-mask-score", "0.75",
+            ]
+            report = StringIO()
+            with (
+                patch("sys.argv", args),
+                patch("app.load_face_detector", return_value=detector),
+                patch("app.MaskClassifier", return_value=classifier),
+                redirect_stdout(report),
+            ):
+                self.assertEqual(main(), 0)
+
+            self.assertTrue(output.is_file())
+            self.assertEqual(json.loads(report.getvalue()), {
+                "output": str(output),
+                "face_count": 1,
+                "faces": [{
+                    "box": {"x": 20, "y": 30, "width": 50, "height": 50},
+                    "mask": {"label": "Uncertain", "score": 0.74},
+                }],
+            })
+
+    def test_json_requires_photo_mode(self):
+        with patch("sys.argv", ["app.py", "--json"]), redirect_stderr(StringIO()) as errors:
+            with self.assertRaises(SystemExit) as exit_status:
+                main()
+
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--json requires --image", errors.getvalue())
 
 
 class MaskAnnotationTests(unittest.TestCase):
