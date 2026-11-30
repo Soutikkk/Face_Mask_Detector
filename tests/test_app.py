@@ -69,7 +69,7 @@ class PhotoExportTests(unittest.TestCase):
             classifier.predict.return_value = ("Mask", 0.74)
             args = [
                 "app.py", "--image", str(source), "--output", str(output), "--json",
-                "--mask-model", "model.onnx", "--min-mask-score", "0.75",
+                "--mask-model", "model.onnx", "--min-mask-score", "0.75", "--min-face-size", "50",
             ]
             report = StringIO()
             with (
@@ -81,6 +81,7 @@ class PhotoExportTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
 
             self.assertTrue(output.is_file())
+            self.assertEqual(detector.detectMultiScale.call_args.kwargs["minSize"], (50, 50))
             self.assertEqual(json.loads(report.getvalue()), {
                 "output": str(output),
                 "face_count": 1,
@@ -97,6 +98,29 @@ class PhotoExportTests(unittest.TestCase):
 
         self.assertEqual(exit_status.exception.code, 2)
         self.assertIn("--json requires --image", errors.getvalue())
+
+
+class FaceSizeTests(unittest.TestCase):
+    def test_webcam_receives_requested_minimum_face_size(self):
+        with patch("sys.argv", ["app.py", "--min-face-size", "80"]), patch("app.run_camera") as camera:
+            self.assertEqual(main(), 0)
+
+        camera.assert_called_once_with(0, None, min_mask_score=None, min_face_size=80)
+
+    def test_rejects_nonpositive_minimum_face_size(self):
+        with patch("sys.argv", ["app.py", "--min-face-size", "0"]), redirect_stderr(StringIO()) as errors:
+            with self.assertRaises(SystemExit) as exit_status:
+                main()
+
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--min-face-size must be a positive whole number", errors.getvalue())
+
+    def test_skips_detection_when_minimum_exceeds_frame_size(self):
+        detector = Mock()
+        frame = np.zeros((60, 120, 3), dtype=np.uint8)
+
+        self.assertEqual(mark_faces(frame, detector, min_face_size=80), 0)
+        detector.detectMultiScale.assert_not_called()
 
 
 class MaskAnnotationTests(unittest.TestCase):

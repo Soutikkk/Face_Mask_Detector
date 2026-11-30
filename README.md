@@ -17,6 +17,8 @@ Use `python app.py --camera 1` to select a different camera. Press `Q` or `Esc`,
 
 The app processes frames locally and displays them in the preview window.
 
+Use `--min-face-size 80` to look for faces at least 80 pixels wide and tall. The option works with webcam and photo modes. The default is 40 pixels.
+
 ## Annotate a photo
 
 ```powershell
