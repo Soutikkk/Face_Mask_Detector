@@ -1,4 +1,5 @@
 import argparse
+import json
 from pathlib import Path
 import sys
 
@@ -20,6 +21,10 @@ def load_face_detector():
 
 
 def mark_faces(frame, face_detector, classifier=None, *, min_mask_score=None):
+    return len(_annotate_faces(frame, face_detector, classifier, min_mask_score))
+
+
+def _annotate_faces(frame, face_detector, classifier, min_mask_score):
     grayscale = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     faces = face_detector.detectMultiScale(grayscale, minSize=(40, 40))
     predictions = [None] * len(faces)
@@ -29,7 +34,10 @@ def mark_faces(frame, face_detector, classifier=None, *, min_mask_score=None):
             for x, y, width, height in faces
         ]
 
-    for (x, y, width, height), prediction in zip(faces, predictions):
+    detections = []
+    for box, prediction in zip(faces, predictions):
+        x, y, width, height = map(int, box)
+        detection = {"box": {"x": x, "y": y, "width": width, "height": height}}
         color = (0, 200, 0)
         if prediction is not None:
             label, confidence = prediction
@@ -38,15 +46,17 @@ def mark_faces(frame, face_detector, classifier=None, *, min_mask_score=None):
                 color = (0, 165, 255)
             elif label == "No mask":
                 color = (0, 0, 255)
+            detection["mask"] = {"label": label, "score": confidence}
             cv2.putText(
                 frame, f"{label} {confidence:.0%}", (x, max(18, y - 6)),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 2, cv2.LINE_AA,
             )
         cv2.rectangle(frame, (x, y), (x + width, y + height), color, 2)
-    return len(faces)
+        detections.append(detection)
+    return detections
 
 
-def run_image(image_path, output_path, classifier=None, *, min_mask_score=None):
+def run_image(image_path, output_path, classifier=None, *, min_mask_score=None, json_report=False):
     if not cv2.haveImageWriter(output_path.suffix):
         raise RuntimeError("Choose a supported output extension such as .png or .jpg.")
     image_data = np.frombuffer(image_path.read_bytes(), dtype=np.uint8)
@@ -54,13 +64,20 @@ def run_image(image_path, output_path, classifier=None, *, min_mask_score=None):
     if frame is None:
         raise RuntimeError(f"Could not decode image: {image_path}")
 
-    face_count = mark_faces(frame, load_face_detector(), classifier, min_mask_score=min_mask_score)
+    detections = _annotate_faces(frame, load_face_detector(), classifier, min_mask_score)
     success, encoded_image = cv2.imencode(output_path.suffix, frame)
     if not success:
         raise RuntimeError(f"Could not encode image: {output_path}")
     with output_path.open("xb") as output_file:
         output_file.write(encoded_image.tobytes())
-    print(f"Faces detected: {face_count}. Saved image to {output_path}")
+    if json_report:
+        print(json.dumps({
+            "output": str(output_path),
+            "face_count": len(detections),
+            "faces": detections,
+        }))
+    else:
+        print(f"Faces detected: {len(detections)}. Saved image to {output_path}")
 
 
 def run_camera(camera_index, classifier=None, *, min_mask_score=None):
@@ -97,6 +114,7 @@ def main():
     source.add_argument("--camera", type=int, help="Webcam index (default: 0).")
     source.add_argument("--image", type=Path, help="Path to an input image.")
     parser.add_argument("--output", type=Path, help="Path for the annotated image.")
+    parser.add_argument("--json", action="store_true", help="Print a JSON report in photo mode.")
     parser.add_argument("--mask-model", type=Path, help="Path to the ONNX mask classifier.")
     parser.add_argument(
         "--min-mask-score", type=float,
@@ -109,6 +127,8 @@ def main():
         parser.error("--image requires --output")
     if args.output is not None and args.image is None:
         parser.error("--output requires --image")
+    if args.json and args.image is None:
+        parser.error("--json requires --image")
     if args.min_mask_score is not None:
         if not 0.5 <= args.min_mask_score <= 1:
             parser.error("--min-mask-score must be between 0.5 and 1")
@@ -118,7 +138,10 @@ def main():
     try:
         classifier = MaskClassifier(args.mask_model) if args.mask_model is not None else None
         if args.image is not None:
-            run_image(args.image, args.output, classifier, min_mask_score=args.min_mask_score)
+            run_image(
+                args.image, args.output, classifier,
+                min_mask_score=args.min_mask_score, json_report=args.json,
+            )
         else:
             run_camera(args.camera or 0, classifier, min_mask_score=args.min_mask_score)
     except (OSError, RuntimeError, cv2.error) as error:
