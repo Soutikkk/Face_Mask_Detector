@@ -27,13 +27,14 @@ python app.py --image "photo.jpg" --output "annotated.png"
 
 The app prints the number of detected faces and saves a new image with their bounding boxes. Choose a new output file in an existing folder.
 
-Add `--json` to print a machine-readable report to standard output while still saving the image.
+Add `--json` to print a machine-readable report to standard output. Include `--output` to save an annotated image, or omit it to print the report only.
 
 ```powershell
 python app.py --image "photo.jpg" --output "annotated.png" --json
+python app.py --image "photo.jpg" --json
 ```
 
-The report contains `output`, `face_count`, and a `faces` array. Each face has a `box` with pixel coordinates `x`, `y`, `width`, and `height`. With `--mask-model`, each face also has a `mask` with the displayed `label` and the model `score` on a 0-to-1 scale.
+The report contains `output`, `face_count`, and a `faces` array. `output` is `null` when no image is saved. Each face has a `box` with pixel coordinates `x`, `y`, `width`, and `height`. With `--mask-model`, each face also has a `mask` with its `label` and the model `score` on a 0-to-1 scale.
 
 ## Classify face masks
 
