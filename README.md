@@ -36,6 +36,8 @@ python app.py --image "photo.jpg" --json
 
 The report contains `output`, `face_count`, and a `faces` array. `output` is `null` when no image is saved. Each face has a `box` with pixel coordinates `x`, `y`, `width`, and `height`. With `--mask-model`, each face also has a `mask` with its `label` and the model `score` on a 0-to-1 scale.
 
+With `--mask-model`, the report also includes `mask_counts` with totals for `mask`, `no_mask`, and `uncertain`. The totals use the same labels as the per-face results, including any `--min-mask-score` threshold.
+
 ## Classify face masks
 
 Install the optional dependency and download [mask_detector.onnx](https://huggingface.co/Dao-Dung/face-mask-detector-onnx/blob/7f17625a18e809737e4ac44d39fc949994c4c1d1/mask_detector.onnx) to the project folder. The [MobileNetV2 model card](https://huggingface.co/Dao-Dung/face-mask-detector-onnx) credits the original Face-Mask-Detection project and includes its MIT license.
