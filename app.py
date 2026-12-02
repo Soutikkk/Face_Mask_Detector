@@ -66,7 +66,9 @@ def run_image(
     image_path, output_path, classifier=None, *, min_mask_score=None,
     json_report=False, min_face_size=DEFAULT_MIN_FACE_SIZE,
 ):
-    if not cv2.haveImageWriter(output_path.suffix):
+    if output_path is None and not json_report:
+        raise ValueError("An output path is required unless a JSON report is requested.")
+    if output_path is not None and not cv2.haveImageWriter(output_path.suffix):
         raise RuntimeError("Choose a supported output extension such as .png or .jpg.")
     image_data = np.frombuffer(image_path.read_bytes(), dtype=np.uint8)
     frame = cv2.imdecode(image_data, cv2.IMREAD_COLOR) if image_data.size else None
@@ -74,14 +76,15 @@ def run_image(
         raise RuntimeError(f"Could not decode image: {image_path}")
 
     detections = _annotate_faces(frame, load_face_detector(), classifier, min_mask_score, min_face_size)
-    success, encoded_image = cv2.imencode(output_path.suffix, frame)
-    if not success:
-        raise RuntimeError(f"Could not encode image: {output_path}")
-    with output_path.open("xb") as output_file:
-        output_file.write(encoded_image.tobytes())
+    if output_path is not None:
+        success, encoded_image = cv2.imencode(output_path.suffix, frame)
+        if not success:
+            raise RuntimeError(f"Could not encode image: {output_path}")
+        with output_path.open("xb") as output_file:
+            output_file.write(encoded_image.tobytes())
     if json_report:
         print(json.dumps({
-            "output": str(output_path),
+            "output": str(output_path) if output_path is not None else None,
             "face_count": len(detections),
             "faces": detections,
         }))
@@ -125,7 +128,7 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--camera", type=int, help="Webcam index (default: 0).")
     source.add_argument("--image", type=Path, help="Path to an input image.")
-    parser.add_argument("--output", type=Path, help="Path for the annotated image.")
+    parser.add_argument("--output", type=Path, help="Path for the annotated image (optional with --json).")
     parser.add_argument("--json", action="store_true", help="Print a JSON report in photo mode.")
     parser.add_argument("--mask-model", type=Path, help="Path to the ONNX mask classifier.")
     parser.add_argument(
@@ -141,8 +144,8 @@ def main():
         parser.error("--camera must be zero or greater")
     if args.min_face_size <= 0:
         parser.error("--min-face-size must be a positive whole number")
-    if args.image is not None and args.output is None:
-        parser.error("--image requires --output")
+    if args.image is not None and args.output is None and not args.json:
+        parser.error("--image requires --output unless --json is set")
     if args.output is not None and args.image is None:
         parser.error("--output requires --image")
     if args.json and args.image is None:

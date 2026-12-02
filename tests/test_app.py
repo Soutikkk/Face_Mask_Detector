@@ -91,6 +91,41 @@ class PhotoExportTests(unittest.TestCase):
                 }],
             })
 
+    def test_json_photo_mode_reports_detections_without_exporting(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "source.png"
+            success, png = cv2.imencode(".png", np.zeros((100, 120, 3), dtype=np.uint8))
+            self.assertTrue(success)
+            source.write_bytes(png.tobytes())
+            detector = Mock()
+            detector.detectMultiScale.return_value = [(20, 30, 50, 50)]
+            args = ["app.py", "--image", str(source), "--json"]
+
+            with (
+                patch("sys.argv", args),
+                patch("app.load_face_detector", return_value=detector),
+                patch.object(cv2, "imencode") as encode,
+                redirect_stdout(StringIO()) as report,
+            ):
+                self.assertEqual(main(), 0)
+
+            encode.assert_not_called()
+            self.assertEqual(list(source.parent.iterdir()), [source])
+            self.assertEqual(json.loads(report.getvalue()), {
+                "output": None,
+                "face_count": 1,
+                "faces": [{"box": {"x": 20, "y": 30, "width": 50, "height": 50}}],
+            })
+
+    def test_photo_requires_output_when_json_is_omitted(self):
+        args = ["app.py", "--image", "source.png"]
+        with patch("sys.argv", args), redirect_stderr(StringIO()) as errors:
+            with self.assertRaises(SystemExit) as exit_status:
+                main()
+
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--image requires --output unless --json is set", errors.getvalue())
+
     def test_json_requires_photo_mode(self):
         with patch("sys.argv", ["app.py", "--json"]), redirect_stderr(StringIO()) as errors:
             with self.assertRaises(SystemExit) as exit_status:
