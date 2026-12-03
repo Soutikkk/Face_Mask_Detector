@@ -164,7 +164,7 @@ class FaceSizeTests(unittest.TestCase):
         with patch("sys.argv", ["app.py", "--min-face-size", "80"]), patch("app.run_camera") as camera:
             self.assertEqual(main(), 0)
 
-        camera.assert_called_once_with(0, None, min_mask_score=None, min_face_size=80)
+        camera.assert_called_once_with(0, None, min_mask_score=None, min_face_size=80, mirror=False)
 
     def test_rejects_nonpositive_minimum_face_size(self):
         with patch("sys.argv", ["app.py", "--min-face-size", "0"]), redirect_stderr(StringIO()) as errors:
@@ -180,6 +180,37 @@ class FaceSizeTests(unittest.TestCase):
 
         self.assertEqual(mark_faces(frame, detector, min_face_size=80), 0)
         detector.detectMultiScale.assert_not_called()
+
+
+class WebcamPreviewTests(unittest.TestCase):
+    def test_mirrors_frame_before_annotation_and_display(self):
+        frame = np.arange(60, dtype=np.uint8).reshape(4, 5, 3)
+        camera = Mock()
+        camera.read.return_value = (True, frame)
+
+        with (
+            patch("sys.argv", ["app.py", "--mirror"]),
+            patch("app.load_face_detector"),
+            patch("app.mark_faces") as annotate,
+            patch.object(cv2, "VideoCapture", return_value=camera),
+            patch.object(cv2, "imshow") as preview,
+            patch.object(cv2, "waitKey", return_value=ord("q")),
+            patch.object(cv2, "destroyAllWindows"),
+        ):
+            self.assertEqual(main(), 0)
+
+        np.testing.assert_array_equal(annotate.call_args.args[0], frame[:, ::-1])
+        np.testing.assert_array_equal(preview.call_args.args[1], frame[:, ::-1])
+        camera.release.assert_called_once()
+
+    def test_rejects_mirror_in_photo_mode(self):
+        args = ["app.py", "--image", "photo.png", "--json", "--mirror"]
+        with patch("sys.argv", args), redirect_stderr(StringIO()) as errors:
+            with self.assertRaises(SystemExit) as exit_status:
+                main()
+
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--mirror is only available in webcam mode", errors.getvalue())
 
 
 class MaskAnnotationTests(unittest.TestCase):
