@@ -1,4 +1,5 @@
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -83,11 +84,19 @@ def run_image(
         with output_path.open("xb") as output_file:
             output_file.write(encoded_image.tobytes())
     if json_report:
-        print(json.dumps({
+        report = {
             "output": str(output_path) if output_path is not None else None,
             "face_count": len(detections),
             "faces": detections,
-        }))
+        }
+        if classifier is not None:
+            labels = Counter(detection["mask"]["label"] for detection in detections)
+            report["mask_counts"] = {
+                "mask": labels["Mask"],
+                "no_mask": labels["No mask"],
+                "uncertain": labels["Uncertain"],
+            }
+        print(json.dumps(report))
     else:
         print(f"Faces detected: {len(detections)}. Saved image to {output_path}")
 

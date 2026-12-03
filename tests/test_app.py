@@ -56,17 +56,19 @@ class PhotoExportTests(unittest.TestCase):
 
             self.assertFalse(output.exists())
 
-    def test_json_photo_output_reports_the_displayed_prediction(self):
+    def test_json_photo_output_reports_the_displayed_predictions_and_totals(self):
         with TemporaryDirectory() as directory:
             source = Path(directory) / "source.png"
             output = Path(directory) / "annotated.png"
-            success, png = cv2.imencode(".png", np.zeros((100, 120, 3), dtype=np.uint8))
+            success, png = cv2.imencode(".png", np.zeros((100, 220, 3), dtype=np.uint8))
             self.assertTrue(success)
             source.write_bytes(png.tobytes())
             detector = Mock()
-            detector.detectMultiScale.return_value = np.array([[20, 30, 50, 50]])
+            detector.detectMultiScale.return_value = np.array([
+                [20, 30, 50, 50], [80, 30, 50, 50], [140, 30, 50, 50],
+            ])
             classifier = Mock()
-            classifier.predict.return_value = ("Mask", 0.74)
+            classifier.predict.side_effect = [("Mask", 0.74), ("Mask", 0.85), ("No mask", 0.91)]
             args = [
                 "app.py", "--image", str(source), "--output", str(output), "--json",
                 "--mask-model", "model.onnx", "--min-mask-score", "0.75", "--min-face-size", "50",
@@ -84,11 +86,33 @@ class PhotoExportTests(unittest.TestCase):
             self.assertEqual(detector.detectMultiScale.call_args.kwargs["minSize"], (50, 50))
             self.assertEqual(json.loads(report.getvalue()), {
                 "output": str(output),
-                "face_count": 1,
-                "faces": [{
-                    "box": {"x": 20, "y": 30, "width": 50, "height": 50},
-                    "mask": {"label": "Uncertain", "score": 0.74},
-                }],
+                "face_count": 3,
+                "faces": [
+                    {"box": {"x": 20, "y": 30, "width": 50, "height": 50},
+                     "mask": {"label": "Uncertain", "score": 0.74}},
+                    {"box": {"x": 80, "y": 30, "width": 50, "height": 50},
+                     "mask": {"label": "Mask", "score": 0.85}},
+                    {"box": {"x": 140, "y": 30, "width": 50, "height": 50},
+                     "mask": {"label": "No mask", "score": 0.91}},
+                ],
+                "mask_counts": {"mask": 1, "no_mask": 1, "uncertain": 1},
+            })
+
+    def test_json_photo_output_includes_zero_totals_when_no_faces_are_detected(self):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "blank.png"
+            success, png = cv2.imencode(".png", np.zeros((100, 120, 3), dtype=np.uint8))
+            self.assertTrue(success)
+            source.write_bytes(png.tobytes())
+            classifier = Mock()
+
+            with redirect_stdout(StringIO()) as report:
+                run_image(source, None, classifier, json_report=True)
+
+            classifier.predict.assert_not_called()
+            self.assertEqual(json.loads(report.getvalue()), {
+                "output": None, "face_count": 0, "faces": [],
+                "mask_counts": {"mask": 0, "no_mask": 0, "uncertain": 0},
             })
 
     def test_json_photo_mode_reports_detections_without_exporting(self):
