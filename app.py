@@ -101,7 +101,10 @@ def run_image(
         print(f"Faces detected: {len(detections)}. Saved image to {output_path}")
 
 
-def run_camera(camera_index, classifier=None, *, min_mask_score=None, min_face_size=DEFAULT_MIN_FACE_SIZE):
+def run_camera(
+    camera_index, classifier=None, *, min_mask_score=None,
+    min_face_size=DEFAULT_MIN_FACE_SIZE, mirror=False,
+):
     face_detector = load_face_detector()
 
     camera = cv2.VideoCapture(camera_index)
@@ -115,6 +118,8 @@ def run_camera(camera_index, classifier=None, *, min_mask_score=None, min_face_s
             if not captured:
                 raise RuntimeError(f"Could not read a frame from camera {camera_index}.")
 
+            if mirror:
+                frame = cv2.flip(frame, 1)
             mark_faces(
                 frame, face_detector, classifier,
                 min_mask_score=min_mask_score, min_face_size=min_face_size,
@@ -137,6 +142,7 @@ def main():
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--camera", type=int, help="Webcam index (default: 0).")
     source.add_argument("--image", type=Path, help="Path to an input image.")
+    parser.add_argument("--mirror", action="store_true", help="Mirror the webcam preview horizontally.")
     parser.add_argument("--output", type=Path, help="Path for the annotated image (optional with --json).")
     parser.add_argument("--json", action="store_true", help="Print a JSON report in photo mode.")
     parser.add_argument("--mask-model", type=Path, help="Path to the ONNX mask classifier.")
@@ -153,6 +159,8 @@ def main():
         parser.error("--camera must be zero or greater")
     if args.min_face_size <= 0:
         parser.error("--min-face-size must be a positive whole number")
+    if args.mirror and args.image is not None:
+        parser.error("--mirror is only available in webcam mode")
     if args.image is not None and args.output is None and not args.json:
         parser.error("--image requires --output unless --json is set")
     if args.output is not None and args.image is None:
@@ -177,6 +185,7 @@ def main():
             run_camera(
                 args.camera or 0, classifier,
                 min_mask_score=args.min_mask_score, min_face_size=args.min_face_size,
+                mirror=args.mirror,
             )
     except (OSError, RuntimeError, cv2.error) as error:
         print(error, file=sys.stderr)
