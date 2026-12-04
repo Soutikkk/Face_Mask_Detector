@@ -3,6 +3,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import sys
+from time import perf_counter
 
 import cv2
 import numpy as np
@@ -103,7 +104,7 @@ def run_image(
 
 def run_camera(
     camera_index, classifier=None, *, min_mask_score=None,
-    min_face_size=DEFAULT_MIN_FACE_SIZE, mirror=False,
+    min_face_size=DEFAULT_MIN_FACE_SIZE, mirror=False, show_fps=False,
 ):
     face_detector = load_face_detector()
 
@@ -113,6 +114,9 @@ def run_camera(
         if not camera.isOpened():
             raise RuntimeError(f"Could not open camera {camera_index}.")
 
+        sample_started = perf_counter() if show_fps else None
+        frames_in_sample = 0
+        fps = None
         while True:
             captured, frame = camera.read()
             if not captured:
@@ -124,6 +128,21 @@ def run_camera(
                 frame, face_detector, classifier,
                 min_mask_score=min_mask_score, min_face_size=min_face_size,
             )
+            if sample_started is not None:
+                frames_in_sample += 1
+                now = perf_counter()
+                elapsed = now - sample_started
+                if elapsed >= 1:
+                    fps = frames_in_sample / elapsed
+                    sample_started = now
+                    frames_in_sample = 0
+                if fps is not None:
+                    position = (8, max(18, frame.shape[0] - 8))
+                    text = f"FPS: {fps:.1f}"
+                    cv2.putText(frame, text, position, cv2.FONT_HERSHEY_SIMPLEX, 0.55,
+                                (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(frame, text, position, cv2.FONT_HERSHEY_SIMPLEX, 0.55,
+                                (255, 255, 255), 1, cv2.LINE_AA)
             cv2.imshow(WINDOW_TITLE, frame)
             preview_opened = True
             key = cv2.waitKey(1) & 0xFF
@@ -143,6 +162,7 @@ def main():
     source.add_argument("--camera", type=int, help="Webcam index (default: 0).")
     source.add_argument("--image", type=Path, help="Path to an input image.")
     parser.add_argument("--mirror", action="store_true", help="Mirror the webcam preview horizontally.")
+    parser.add_argument("--show-fps", action="store_true", help="Show the webcam preview's processing rate.")
     parser.add_argument("--output", type=Path, help="Path for the annotated image (optional with --json).")
     parser.add_argument("--json", action="store_true", help="Print a JSON report in photo mode.")
     parser.add_argument("--mask-model", type=Path, help="Path to the ONNX mask classifier.")
@@ -161,6 +181,8 @@ def main():
         parser.error("--min-face-size must be a positive whole number")
     if args.mirror and args.image is not None:
         parser.error("--mirror is only available in webcam mode")
+    if args.show_fps and args.image is not None:
+        parser.error("--show-fps is only available in webcam mode")
     if args.image is not None and args.output is None and not args.json:
         parser.error("--image requires --output unless --json is set")
     if args.output is not None and args.image is None:
@@ -185,7 +207,7 @@ def main():
             run_camera(
                 args.camera or 0, classifier,
                 min_mask_score=args.min_mask_score, min_face_size=args.min_face_size,
-                mirror=args.mirror,
+                mirror=args.mirror, show_fps=args.show_fps,
             )
     except (OSError, RuntimeError, cv2.error) as error:
         print(error, file=sys.stderr)

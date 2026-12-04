@@ -17,6 +17,8 @@ Use `python app.py --camera 1` to select a different camera. Press `Q` or `Esc`,
 
 Run `python app.py --mirror` for a horizontally mirrored webcam preview. Face boxes and labels are drawn after the flip so the text stays readable.
 
+Run `python app.py --show-fps` to display the number of frames the preview processes per second. The counter appears after the first second and updates about once a second.
+
 The app processes frames locally and displays them in the preview window.
 
 Use `--min-face-size 80` to look for faces at least 80 pixels wide and tall. The option works with webcam and photo modes. The default is 40 pixels.
