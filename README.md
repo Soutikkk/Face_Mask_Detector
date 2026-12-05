@@ -1,65 +1,114 @@
-# Face Mask Detector
+<h1 align="center">Face Mask Detector</h1>
 
-A Python project for detecting faces in webcam feeds and photos and classifying whether they are wearing face masks.
+<p align="center">
+  Detect faces in photos or a live webcam feed, add optional mask labels, and export results as images or JSON.
+</p>
 
-The app draws a box around each detected face and can optionally label it as wearing a mask or not wearing one.
+<p align="center">
+  <a href="https://github.com/Soutikkk/Face_Mask_Detector/actions/workflows/tests.yml"><img src="https://github.com/Soutikkk/Face_Mask_Detector/actions/workflows/tests.yml/badge.svg?branch=main" alt="GitHub Actions test status"></a>
+</p>
 
-## Run locally
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#webcam-and-photos">Webcam and photos</a> ·
+  <a href="#mask-classification">Mask classification</a> ·
+  <a href="#json-reports">JSON reports</a>
+</p>
 
-Create a virtual environment with `python -m venv .venv` and activate it. In PowerShell, run `.\.venv\Scripts\Activate.ps1`.
+<p align="center">
+  <img src="docs/detection-demo.jpg" alt="Face Mask Detector output showing a red face box and No mask label on a portrait of astronaut Eileen Collins" width="400">
+  <br>
+  <sub>Actual photo-mode output. <a href="https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut">NASA portrait via scikit-image</a>.</sub>
+</p>
+
+## Quick start
+
+Use Python 3.12, the version tested on Windows in GitHub Actions.
 
 ```powershell
+git clone https://github.com/Soutikkk/Face_Mask_Detector.git
+cd Face_Mask_Detector
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python app.py
 ```
 
-Use `python app.py --camera 1` to select a different camera. Press `Q` or `Esc`, or close the preview window, to quit.
+On macOS or Linux, activate the environment with `source .venv/bin/activate`. Use the photo command below if you have no webcam.
 
-Run `python app.py --mirror` for a horizontally mirrored webcam preview. Face boxes and labels are drawn after the flip so the text stays readable.
-
-Run `python app.py --show-fps` to display the number of frames the preview processes per second. The counter appears after the first second and updates about once a second.
-
-The app processes frames locally and displays them in the preview window.
-
-Use `--min-face-size 80` to look for faces at least 80 pixels wide and tall. The option works with webcam and photo modes. The default is 40 pixels.
-
-## Annotate a photo
+## Webcam and photos
 
 ```powershell
+python app.py --camera 0 --mirror --show-fps
 python app.py --image "photo.jpg" --output "annotated.png"
 ```
 
-The app prints the number of detected faces and saves a new image with their bounding boxes. Choose a new output file in an existing folder.
+| Option | What it does |
+| --- | --- |
+| `--camera N` | Select a webcam. The default index is `0`. |
+| `--mirror` | Flip the webcam preview horizontally while keeping text readable. |
+| `--show-fps` | Display the webcam processing rate, updated about once a second. |
+| `--min-face-size PIXELS` | Set the minimum face width and height for either mode. The default is `40` pixels. |
+| `--output PATH` | Save an annotated photo to a new file in an existing directory. |
 
-Add `--json` to print a machine-readable report to standard output. Include `--output` to save an annotated image, or omit it to print the report only.
+Press **Q** or **Esc**, or close the preview window, to quit. Webcam frames and photos are processed locally. The webcam preview is never saved, and photo mode preserves the original file.
 
-```powershell
-python app.py --image "photo.jpg" --output "annotated.png" --json
-python app.py --image "photo.jpg" --json
-```
+## Mask classification
 
-The report contains `output`, `face_count`, and a `faces` array. `output` is `null` when no image is saved. Each face has a `box` with pixel coordinates `x`, `y`, `width`, and `height`. With `--mask-model`, each face also has a `mask` with its `label` and the model `score` on a 0-to-1 scale.
-
-With `--mask-model`, the report also includes `mask_counts` with totals for `mask`, `no_mask`, and `uncertain`. The totals use the same labels as the per-face results, including any `--min-mask-score` threshold.
-
-## Classify face masks
-
-Install the optional dependency and download [mask_detector.onnx](https://huggingface.co/Dao-Dung/face-mask-detector-onnx/blob/7f17625a18e809737e4ac44d39fc949994c4c1d1/mask_detector.onnx) to the project folder. The [MobileNetV2 model card](https://huggingface.co/Dao-Dung/face-mask-detector-onnx) credits the original Face-Mask-Detection project and includes its MIT license.
+Download [`mask_detector.onnx`](https://huggingface.co/Dao-Dung/face-mask-detector-onnx/resolve/7f17625a18e809737e4ac44d39fc949994c4c1d1/mask_detector.onnx) into the project folder and install the optional ONNX Runtime dependency.
 
 ```powershell
 python -m pip install -r requirements-mask.txt
 python app.py --mask-model "mask_detector.onnx"
-python app.py --image "photo.jpg" --output "classified.png" --mask-model "mask_detector.onnx"
+python app.py --image "photo.jpg" --output "classified.png" --mask-model "mask_detector.onnx" --min-mask-score 0.80
 ```
 
-The classifier runs locally and labels each detected face with a prediction and model score. Faces missed by the OpenCV detector cannot be classified.
+OpenCV locates faces first. The MobileNetV2 model then labels each detected face as **Mask** or **No mask**. Set `--min-mask-score` to a value from `0.5` to `1` to display scores below that threshold as **Uncertain**. The overlay rounds scores to whole percentages. Lighting, camera angle, and face size can affect detection and classification.
 
-Add `--min-mask-score 0.80` to either command to mark predictions below 80% as **Uncertain** in orange. The option accepts scores from `0.5` to `1`. By default the app displays the model's highest-scoring label for each detected face.
+## JSON reports
 
-## Run the tests
+Use `--json` in photo mode to print a report to standard output. Add `--output "annotated.png"` to save an image alongside the report.
+
+```powershell
+python app.py --image "photo.jpg" --json
+python app.py --image "photo.jpg" --json --mask-model "mask_detector.onnx"
+```
+
+<details>
+<summary>Example report from the demo photo</summary>
+
+```json
+{
+  "output": null,
+  "face_count": 1,
+  "faces": [
+    {
+      "box": {"x": 177, "y": 66, "width": 95, "height": 95},
+      "mask": {"label": "No mask", "score": 0.9971275925636292}
+    }
+  ],
+  "mask_counts": {"mask": 0, "no_mask": 1, "uncertain": 0}
+}
+```
+
+Box coordinates are in pixels from the top left. `output` is `null` when only the report is requested. The per-face `mask` field and the report's `mask_counts` appear when a model is enabled.
+
+</details>
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| PowerShell blocks environment activation | Use `.\.venv\Scripts\python.exe` in place of `python` in the commands above. |
+| The webcam does not open | Check camera permissions, close other apps using the webcam, or try `--camera 1`. |
+| No faces are detected | Try a well-lit, front-facing photo, or reduce `--min-face-size` for smaller faces. |
+| The model does not load | Check the model path and install `requirements-mask.txt` in the active environment. |
+| An annotated photo will not save | Pick a new filename with a supported extension such as `.png` or `.jpg`. The app preserves existing files. |
+
+## Tests and credits
 
 ```powershell
 python -m unittest discover -s tests -v
 ```
 
-The tests use the base dependencies and run without a camera or a model download.
+The regression suite runs with the base dependencies and uses simulated webcam frames for preview tests. Detection uses OpenCV's bundled frontal-face cascade. The optional ONNX model is a conversion of Chandrika Deb's MIT-licensed Face-Mask-Detection model. [Model card and license](https://huggingface.co/Dao-Dung/face-mask-detector-onnx)
