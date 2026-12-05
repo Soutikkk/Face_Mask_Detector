@@ -164,7 +164,9 @@ class FaceSizeTests(unittest.TestCase):
         with patch("sys.argv", ["app.py", "--min-face-size", "80"]), patch("app.run_camera") as camera:
             self.assertEqual(main(), 0)
 
-        camera.assert_called_once_with(0, None, min_mask_score=None, min_face_size=80, mirror=False)
+        camera.assert_called_once_with(
+            0, None, min_mask_score=None, min_face_size=80, mirror=False, show_fps=False,
+        )
 
     def test_rejects_nonpositive_minimum_face_size(self):
         with patch("sys.argv", ["app.py", "--min-face-size", "0"]), redirect_stderr(StringIO()) as errors:
@@ -183,6 +185,38 @@ class FaceSizeTests(unittest.TestCase):
 
 
 class WebcamPreviewTests(unittest.TestCase):
+    def test_displays_measured_processing_rate_after_first_sample(self):
+        frame = np.zeros((120, 160, 3), dtype=np.uint8)
+        camera = Mock()
+        camera.read.return_value = (True, frame)
+
+        with (
+            patch("sys.argv", ["app.py", "--show-fps"]),
+            patch("app.load_face_detector"),
+            patch("app.mark_faces"),
+            patch("app.perf_counter", side_effect=[10, 10.5, 11.25]),
+            patch.object(cv2, "VideoCapture", return_value=camera),
+            patch.object(cv2, "imshow") as preview,
+            patch.object(cv2, "waitKey", side_effect=[-1, ord("q")]),
+            patch.object(cv2, "getWindowProperty", return_value=1),
+            patch.object(cv2, "putText") as draw_text,
+            patch.object(cv2, "destroyAllWindows"),
+        ):
+            self.assertEqual(main(), 0)
+
+        self.assertEqual(preview.call_count, 2)
+        self.assertEqual([call.args[1] for call in draw_text.call_args_list], ["FPS: 1.6", "FPS: 1.6"])
+        camera.release.assert_called_once()
+
+    def test_rejects_fps_overlay_in_photo_mode(self):
+        args = ["app.py", "--image", "photo.png", "--json", "--show-fps"]
+        with patch("sys.argv", args), redirect_stderr(StringIO()) as errors:
+            with self.assertRaises(SystemExit) as exit_status:
+                main()
+
+        self.assertEqual(exit_status.exception.code, 2)
+        self.assertIn("--show-fps is only available in webcam mode", errors.getvalue())
+
     def test_mirrors_frame_before_annotation_and_display(self):
         frame = np.arange(60, dtype=np.uint8).reshape(4, 5, 3)
         camera = Mock()
